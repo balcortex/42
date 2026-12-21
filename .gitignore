@@ -12,3 +12,20 @@ $RECYCLE.BIN/
 # Logs / temp
 *.log
 *.tmp
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+
+# Training artifacts (kept local; never commit weights)
+runs/
+checkpoints/
+data/
+*.pt
+*.pth
+*.safetensors
+*.npy

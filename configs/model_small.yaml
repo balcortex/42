@@ -1,0 +1,10 @@
+# Smoke-test model: ~20M params (vocab 256 keeps it tiny for synthetic data).
+vocab_size: 256
+n_layer: 4
+n_embd: 256
+n_head: 8
+n_kv_head: 2
+intermediate_size: 704
+max_seq_len: 512
+dropout: 0.0
+tie_embeddings: true

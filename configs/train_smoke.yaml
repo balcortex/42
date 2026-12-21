@@ -1,0 +1,18 @@
+# Smoke run: synthetic data, tiny model. Must complete quickly.
+model: model_small.yaml
+output_dir: runs/smoke
+max_steps: 20
+warmup_steps: 5
+learning_rate: 3.0e-4
+min_lr_ratio: 0.1
+weight_decay: 0.1
+betas: [0.9, 0.95]
+grad_clip: 1.0
+micro_batch_size: 4
+grad_accum_steps: 4
+seq_len: 256
+bf16: true
+gradient_checkpointing: false
+save_every: 10
+log_every: 5
+seed: 42

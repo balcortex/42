@@ -1,0 +1,18 @@
+# Main run: ~300M model on real data (data_path set when datasets are ready).
+model: model_main.yaml
+output_dir: runs/main
+max_steps: 20000
+warmup_steps: 200
+learning_rate: 6.0e-4
+min_lr_ratio: 0.1
+weight_decay: 0.1
+betas: [0.9, 0.95]
+grad_clip: 1.0
+micro_batch_size: 4
+grad_accum_steps: 16
+seq_len: 1024
+bf16: true
+gradient_checkpointing: true
+save_every: 500
+log_every: 20
+seed: 42
