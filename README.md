@@ -71,6 +71,10 @@ Then open http://127.0.0.1:5000 (binds to localhost only). Tabs:
 - **Next-token Probe** — top-k predictions after a prompt
 - **Tokenizer** — encode/decode inspection
 - **Eval** — held-out perplexity on `data/val.npy`
+- **Learn** — real attention heatmaps, step-by-step generation, one-training-step demo,
+  LR schedule chart, VRAM calculator
+- **Media** — diagrams and videos (Pillow + ffmpeg) generated from live run data;
+  output lands in `media/` (git-ignored)
 
 ## Roadmap
 

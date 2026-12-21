@@ -46,6 +46,8 @@
   <button data-tab="probe">Next-token Probe</button>
   <button data-tab="tok">Tokenizer</button>
   <button data-tab="eval">Eval</button>
+  <button data-tab="learn">Learn</button>
+  <button data-tab="media">Media</button>
 </nav>
 <main>
   <section id="tab-runs">
@@ -101,6 +103,69 @@
     </div>
     <button class="primary" id="eval-go">Run eval</button>
     <p id="eval-out" style="margin-top:12px"></p>
+  </section>
+
+  <section id="tab-learn" class="hidden">
+    <h2>Learn — how training works</h2>
+
+    <h3>1. Attention heatmap</h3>
+    <p class="muted">Real attention weights from a checkpoint for one prompt.</p>
+    <div class="row">
+      <div class="field"><label>Checkpoint</label><select id="learn-ckpt"></select></div>
+      <div class="field"><label>Layer</label><input id="attn-layer" type="number" value="0" style="width:80px"></div>
+      <div class="field"><label>Head</label><input id="attn-head" type="number" value="0" style="width:80px"></div>
+    </div>
+    <div class="field"><label>Prompt</label><textarea id="attn-prompt">The capital of France is Paris. The capital of</textarea></div>
+    <button class="primary" id="attn-go">Show attention</button>
+    <div id="attn-out" style="margin-top:12px"></div>
+
+    <h3>2. Generate step by step</h3>
+    <p class="muted">See the top-5 candidates at every step, and which token was actually chosen.</p>
+    <div class="row">
+      <div class="field"><label>Checkpoint</label><select id="learn-ckpt2"></select></div>
+      <div class="field"><label>Max new</label><input id="gen-max" type="number" value="10" style="width:80px"></div>
+      <div class="field"><label>Temperature</label><input id="gen-temp" type="number" step="0.1" value="0.8" style="width:90px"></div>
+    </div>
+    <div class="field"><label>Prompt</label><textarea id="gen-prompt">The capital of France is</textarea></div>
+    <button class="primary" id="gen-go">Generate step by step</button>
+    <div id="gen-out" style="margin-top:12px"></div>
+
+    <h3>3. One training step</h3>
+    <p class="muted">Run a single forward + backward + optimizer step on a tiny demo model and watch the loss move.</p>
+    <div class="row"><div class="field"><label>Learning rate</label><input id="step-lr" type="number" step="0.005" value="0.01" style="width:100px"></div></div>
+    <button class="primary" id="step-go">Run one step</button>
+    <p id="step-out" style="margin-top:12px"></p>
+
+    <h3>4. Learning-rate schedule</h3>
+    <p class="muted">Warmup then cosine decay — the schedule used by the trainer.</p>
+    <canvas id="lr-chart" width="1000" height="220"></canvas>
+
+    <h3>5. VRAM calculator</h3>
+    <p class="muted">Estimate weights + gradients + Adam states + logits + activations.</p>
+    <div class="row">
+      <div class="field"><label>Params</label><input id="vram-params" type="number" value="304000000" style="width:140px"></div>
+      <div class="field"><label>Micro-batch</label><input id="vram-bs" type="number" value="2" style="width:90px"></div>
+      <div class="field"><label>Seq len</label><input id="vram-seq" type="number" value="1024" style="width:90px"></div>
+      <div class="field"><label>Vocab</label><input id="vram-vocab" type="number" value="32768" style="width:90px"></div>
+    </div>
+    <button class="primary" id="vram-go">Estimate</button>
+    <div id="vram-out" style="margin-top:12px"></div>
+  </section>
+
+  <section id="tab-media" class="hidden">
+    <h2>Media — diagrams &amp; videos</h2>
+    <p class="muted">Generated from live run data with Pillow + ffmpeg. Files land in <code>media/</code> and stay out of git.</p>
+    <div class="row">
+      <div class="field"><label>Run</label><select id="media-run"></select></div>
+      <div class="field"><label>Diagram</label><select id="media-kind"><option value="architecture">Transformer block</option><option value="forward">Forward pass</option></select></div>
+    </div>
+    <div class="row">
+      <button class="primary" id="media-loss-img">Loss-curve image</button>
+      <button class="primary" id="media-diagram">Diagram image</button>
+      <button class="primary" id="media-loss-video">Loss video</button>
+      <button class="primary" id="media-arch-video">Architecture video</button>
+    </div>
+    <div id="media-out" style="margin-top:12px"></div>
   </section>
 </main>
 
@@ -160,10 +225,11 @@ async function loadRuns() {
     const {runs, loaded_checkpoint} = await api('/api/runs');
     checkpoints = runs.flatMap(r => r.checkpoints.map(c => ({...c, run: r.name})));
     const opts = checkpoints.map(c => `<option value="${c.name}">${c.run}/${c.name} (${c.size_mb} MB)</option>`).join('');
-    for (const id of ['play-ckpt', 'probe-ckpt', 'eval-ckpt']) $(id).innerHTML = opts;
+    for (const id of ['play-ckpt', 'probe-ckpt', 'eval-ckpt', 'learn-ckpt', 'learn-ckpt2']) $(id).innerHTML = opts;
+    $('media-run').innerHTML = runs.map(r => `<option value="${r.name}">${r.name}</option>`).join('');
     if (loaded_checkpoint) {
       const name = loaded_checkpoint.split(/[\\/]/).pop();
-      for (const id of ['play-ckpt', 'probe-ckpt', 'eval-ckpt']) $(id).value = name;
+      for (const id of ['play-ckpt', 'probe-ckpt', 'eval-ckpt', 'learn-ckpt', 'learn-ckpt2']) $(id).value = name;
     }
     $('runs-table').innerHTML = runs.length ? `<table>
       <tr><th>Run</th><th>Last step</th><th>Loss</th><th>Perplexity</th><th>tok/s</th><th>Peak VRAM</th><th>Checkpoints</th></tr>
@@ -189,7 +255,7 @@ async function loadMetrics(name) {
 
 document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b === btn));
-  for (const id of ['runs', 'play', 'probe', 'tok', 'eval']) $(`tab-${id}`).classList.toggle('hidden', id !== btn.dataset.tab);
+  for (const id of ['runs', 'play', 'probe', 'tok', 'eval', 'learn', 'media']) $(`tab-${id}`).classList.toggle('hidden', id !== btn.dataset.tab);
 });
 
 $('play-go').onclick = async () => {
@@ -233,7 +299,87 @@ $('eval-go').onclick = async () => {
   btn.disabled = false;
 };
 
-loadSystem(); loadRuns();
+async function drawLR() {
+  try {
+    const {points} = await api('/api/learn/lr-schedule');
+    const c = $('lr-chart'); const ctx = c.getContext('2d');
+    const W = c.width, H = c.height; ctx.clearRect(0, 0, W, H);
+    const xs = points.map(p => p.step), ys = points.map(p => p.lr);
+    const pad = 30, maxX = Math.max(...xs), maxY = Math.max(...ys);
+    ctx.strokeStyle = '#30363d'; ctx.strokeRect(pad, pad, W - 2 * pad, H - 2 * pad);
+    ctx.strokeStyle = '#d29922'; ctx.lineWidth = 2; ctx.beginPath();
+    points.forEach((p, i) => i ? ctx.lineTo(pad + p.step / maxX * (W - 2 * pad), H - pad - p.lr / maxY * (H - 2 * pad))
+      : ctx.moveTo(pad + p.step / maxX * (W - 2 * pad), H - pad - p.lr / maxY * (H - 2 * pad)));
+    ctx.stroke();
+  } catch (e) { /* chart is best-effort */ }
+}
+
+$('attn-go').onclick = async () => {
+  try {
+    const out = await api('/api/learn/attention', {checkpoint: $('learn-ckpt').value, prompt: $('attn-prompt').value,
+      layer: +$('attn-layer').value, head: +$('attn-head').value});
+    const n = out.tokens.length;
+    const cells = out.weights.map((row, r) => row.map((v, c) => {
+      const a = Math.min(1, v * 4);
+      return `<td style="background: rgba(88,166,255,${a.toFixed(2)}); text-align:center; padding:4px 6px">${v.toFixed(2)}</td>`;
+    }).join('')).join('');
+    $('attn-out').innerHTML = `<p class="muted">Layer ${out.layer}, head ${out.head} of ${out.n_heads} · rows = query token, columns = key token</p>
+      <table><tr><th></th>${out.tokens.map(t => `<th style="max-width:80px; word-break:break-word">${t.replace(/</g,'&lt;')}</th>`).join('')}</tr>
+      ${out.weights.map((row, r) => `<tr><th>${out.tokens[r].replace(/</g,'&lt;')}</th>${row.map(v => `<td style="background: rgba(88,166,255,${Math.min(1, v * 4).toFixed(2)}); text-align:center">${v.toFixed(2)}</td>`).join('')}</tr>`).join('')}
+      </table>`;
+  } catch (e) { $('attn-out').innerHTML = `<p class="error">${e.message}</p>`; }
+};
+
+$('gen-go').onclick = async () => {
+  try {
+    const out = await api('/api/learn/generate-steps', {checkpoint: $('learn-ckpt2').value, prompt: $('gen-prompt').value,
+      max_new: +$('gen-max').value, temperature: +$('gen-temp').value});
+    $('gen-out').innerHTML = out.steps.map(s => `<p><strong>Step ${s.step}:</strong> chose <code>${s.chosen.replace(/</g,'&lt;')}</code>
+      <span class="muted">top: ${s.top.map(t => `${t.token.replace(/</g,'&lt;')} ${(t.prob*100).toFixed(1)}%`).join(' · ')}</span></p>`).join('');
+  } catch (e) { $('gen-out').innerHTML = `<p class="error">${e.message}</p>`; }
+};
+
+$('step-go').onclick = async () => {
+  try {
+    const out = await api('/api/learn/one-step', {lr: +$('step-lr').value});
+    $('step-out').textContent = `loss before: ${out.loss_before.toFixed(4)}  →  after one step: ${out.loss_after.toFixed(4)}  (lr ${out.lr})`;
+  } catch (e) { $('step-out').textContent = e.message; }
+};
+
+$('vram-go').onclick = async () => {
+  try {
+    const out = await api('/api/learn/vram', {n_params: +$('vram-params').value, micro_batch: +$('vram-bs').value,
+      seq_len: +$('vram-seq').value, vocab_size: +$('vram-vocab').value});
+    $('vram-out').innerHTML = `<table><tr><th>Component</th><th>GB</th></tr>
+      ${Object.entries(out).filter(([k]) => k.endsWith('_gb')).map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}
+      <tr><td>fits 16 GB</td><td>${out.fits_16gb ? 'yes' : 'no'}</td></tr></table>`;
+  } catch (e) { $('vram-out').innerHTML = `<p class="error">${e.message}</p>`; }
+};
+
+function showMedia(url, kind) {
+  $('media-out').innerHTML = kind === 'video'
+    ? `<video controls style="max-width:100%"><source src="${url}" type="video/mp4"></video>`
+    : `<img src="${url}" style="max-width:100%">`;
+}
+
+$('media-loss-img').onclick = async () => {
+  try { const out = await api('/api/media/loss-image', {run: $('media-run').value}); showMedia(out.url, 'image'); }
+  catch (e) { $('media-out').innerHTML = `<p class="error">${e.message}</p>`; }
+};
+$('media-diagram').onclick = async () => {
+  try { const out = await api('/api/media/diagram', {kind: $('media-kind').value}); showMedia(out.url, 'image'); }
+  catch (e) { $('media-out').innerHTML = `<p class="error">${e.message}</p>`; }
+};
+$('media-loss-video').onclick = async () => {
+  try { const out = await api('/api/media/loss-video', {run: $('media-run').value}); showMedia(out.url, 'video'); }
+  catch (e) { $('media-out').innerHTML = `<p class="error">${e.message}</p>`; }
+};
+$('media-arch-video').onclick = async () => {
+  try { const out = await api('/api/media/architecture-video', {}); showMedia(out.url, 'video'); }
+  catch (e) { $('media-out').innerHTML = `<p class="error">${e.message}</p>`; }
+};
+
+loadSystem(); loadRuns(); drawLR();
 setInterval(loadSystem, 5000);
 </script>
 </body>

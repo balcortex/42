@@ -275,6 +275,197 @@ def api_eval():
         return jsonify({"error": f"eval failed: {exc}"}), 500
 
 
+def _require_tokenizer() -> bool:
+    if state.tokenizer is None:
+        from tiny_llm.tokenizer import load_tokenizer
+        from dashboard.state import TOKENIZER_PATH
+        if not TOKENIZER_PATH.exists():
+            return False
+        state._tokenizer = load_tokenizer(TOKENIZER_PATH)
+    return True
+
+
+# --- Learn tab -------------------------------------------------------------
+
+@app.post("/api/learn/attention")
+def api_learn_attention():
+    body = request.get_json(silent=True) or {}
+    checkpoint = body.get("checkpoint", "")
+    prompt = body.get("prompt", "")
+    if not checkpoint or not prompt:
+        return jsonify({"error": "checkpoint and prompt are required"}), 400
+    ok, _ = _require_model(checkpoint)
+    if not ok:
+        return jsonify({"error": "checkpoint not found or tokenizer missing"}), 404
+    try:
+        from tiny_llm.teach import attention_heatmap, _token_text
+
+        ids = state.tokenizer.encode(prompt).ids
+        with state.lock:
+            result = attention_heatmap(state.model, ids,
+                                       layer=int(body.get("layer", 0)),
+                                       head=int(body.get("head", 0)),
+                                       device=state.device)
+        result["tokens"] = [_token_text(state.tokenizer, i) for i in ids]
+        return jsonify(result)
+    except Exception as exc:
+        return jsonify({"error": f"attention failed: {exc}"}), 500
+
+
+@app.post("/api/learn/generate-steps")
+def api_learn_generate_steps():
+    body = request.get_json(silent=True) or {}
+    checkpoint = body.get("checkpoint", "")
+    prompt = body.get("prompt", "")
+    if not checkpoint or not prompt:
+        return jsonify({"error": "checkpoint and prompt are required"}), 400
+    ok, _ = _require_model(checkpoint)
+    if not ok:
+        return jsonify({"error": "checkpoint not found or tokenizer missing"}), 404
+    try:
+        from tiny_llm.teach import generate_step_by_step, _token_text
+
+        ids = state.tokenizer.encode(prompt).ids
+        with state.lock:
+            steps = generate_step_by_step(
+                state.model, ids,
+                max_new=int(body.get("max_new", 10)),
+                temperature=float(body.get("temperature", 0.8)),
+                top_k=int(body.get("top_k", 5)),
+                eos_token_id=state.tokenizer.token_to_id("< |endoftext|>"),
+                device=state.device,
+            )
+        for step in steps:
+            step["top"] = [{**t, "token": _token_text(state.tokenizer, t["id"])} for t in step["top"]]
+            step["chosen"] = _token_text(state.tokenizer, step["chosen_id"])
+        return jsonify({"steps": steps})
+    except Exception as exc:
+        return jsonify({"error": f"generation failed: {exc}"}), 500
+
+
+@app.post("/api/learn/one-step")
+def api_learn_one_step():
+    try:
+        from tiny_llm.teach import make_demo_model, one_training_step, random_batch
+
+        model = make_demo_model()
+        batch = random_batch(model.cfg.vocab_size, batch=4, seq_len=32, seed=42)
+        with state.lock:
+            result = one_training_step(model, batch, lr=float((request.get_json(silent=True) or {}).get("lr", 0.01)),
+                                       device=state.device)
+        return jsonify(result)
+    except Exception as exc:
+        return jsonify({"error": f"one-step demo failed: {exc}"}), 500
+
+
+@app.get("/api/learn/lr-schedule")
+def api_learn_lr_schedule():
+    try:
+        from tiny_llm.teach import lr_schedule_points
+
+        return jsonify({"points": lr_schedule_points()})
+    except Exception as exc:
+        return jsonify({"error": f"lr schedule failed: {exc}"}), 500
+
+
+@app.post("/api/learn/vram")
+def api_learn_vram():
+    body = request.get_json(silent=True) or {}
+    try:
+        from tiny_llm.teach import vram_estimate
+
+        return jsonify(vram_estimate(
+            n_params=int(body.get("n_params", 304_000_000)),
+            micro_batch=int(body.get("micro_batch", 2)),
+            seq_len=int(body.get("seq_len", 1024)),
+            vocab_size=int(body.get("vocab_size", 32768)),
+            grad_accum=int(body.get("grad_accum", 32)),
+        ))
+    except Exception as exc:
+        return jsonify({"error": f"vram estimate failed: {exc}"}), 500
+
+
+# --- Media tab ------------------------------------------------------------
+
+@app.post("/api/media/loss-image")
+def api_media_loss_image():
+    body = request.get_json(silent=True) or {}
+    run_name = body.get("run", "")
+    if not run_name or ".." in run_name or "/" in run_name or "\\" in run_name:
+        return jsonify({"error": "run is required"}), 400
+    run_dir = RUNS_DIR / run_name
+    if not run_dir.is_dir():
+        return jsonify({"error": "run not found"}), 404
+    try:
+        from dashboard.media import MEDIA_DIR, render_loss_curve
+
+        out = MEDIA_DIR / "images" / f"{run_name}-loss.png"
+        render_loss_curve(_read_jsonl(run_dir / "metrics.jsonl"), out)
+        return jsonify({"url": f"/media/images/{out.name}"})
+    except Exception as exc:
+        return jsonify({"error": f"render failed: {exc}"}), 500
+
+
+@app.post("/api/media/diagram")
+def api_media_diagram():
+    body = request.get_json(silent=True) or {}
+    kind = body.get("kind", "")
+    try:
+        from dashboard.media import MEDIA_DIR, render_architecture, render_forward_pass
+
+        out_dir = MEDIA_DIR / "images"
+        if kind == "architecture":
+            out = render_architecture(out_dir / "architecture.png")
+        elif kind == "forward":
+            out = render_forward_pass(out_dir / "forward-pass.png")
+        else:
+            return jsonify({"error": "unknown diagram kind"}), 400
+        return jsonify({"url": f"/media/images/{out.name}"})
+    except Exception as exc:
+        return jsonify({"error": f"render failed: {exc}"}), 500
+
+
+@app.post("/api/media/loss-video")
+def api_media_loss_video():
+    body = request.get_json(silent=True) or {}
+    run_name = body.get("run", "")
+    if not run_name or ".." in run_name or "/" in run_name or "\\" in run_name:
+        return jsonify({"error": "run is required"}), 400
+    run_dir = RUNS_DIR / run_name
+    if not run_dir.is_dir():
+        return jsonify({"error": "run not found"}), 404
+    try:
+        from dashboard.media import MEDIA_DIR, make_loss_video
+
+        out = MEDIA_DIR / "videos" / f"{run_name}-loss.mp4"
+        make_loss_video(_read_jsonl(run_dir / "metrics.jsonl"), out, fps=int(body.get("fps", 10)))
+        return jsonify({"url": f"/media/videos/{out.name}"})
+    except Exception as exc:
+        return jsonify({"error": f"video failed: {exc}"}), 500
+
+
+@app.post("/api/media/architecture-video")
+def api_media_architecture_video():
+    try:
+        from dashboard.media import MEDIA_DIR, make_architecture_video
+
+        out = MEDIA_DIR / "videos" / "architecture.mp4"
+        make_architecture_video(out, fps=2)
+        return jsonify({"url": f"/media/videos/{out.name}"})
+    except Exception as exc:
+        return jsonify({"error": f"video failed: {exc}"}), 500
+
+
+@app.get("/media/<kind>/<path:filename>")
+def serve_media(kind: str, filename: str):
+    from flask import send_from_directory
+    from dashboard.media import MEDIA_DIR
+
+    if kind not in ("images", "videos"):
+        return jsonify({"error": "unknown media kind"}), 404
+    return send_from_directory(MEDIA_DIR / kind, filename)
+
+
 def main() -> None:
     app.run(host="127.0.0.1", port=5000, debug=False)
 

@@ -25,6 +25,7 @@ dist/
 runs/
 checkpoints/
 data/
+media/
 *.pt
 *.pth
 *.safetensors
