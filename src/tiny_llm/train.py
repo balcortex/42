@@ -14,6 +14,7 @@ from torch.utils.data import DataLoader
 
 from tiny_llm.config import TrainConfig
 from tiny_llm.data import PackedTokenDataset, make_synthetic_tokens
+from tiny_llm.evaluate import perplexity
 from tiny_llm.model import TinyLLM
 
 
@@ -101,6 +102,11 @@ def train(cfg: TrainConfig, device: torch.device | None = None) -> dict:
                     f"lr {opt.param_groups[0]['lr']:.2e}  {time.time() - t0:.1f}s"
                 )
                 running_loss = 0.0
+            if cfg.eval_every and cfg.val_path and step % cfg.eval_every == 0:
+                ppl = perplexity(model, np.load(cfg.val_path), seq_len=cfg.seq_len,
+                                 batch_size=cfg.micro_batch_size, device=device,
+                                 max_batches=32)
+                print(f"  val perplexity @ step {step}: {ppl:.2f}")
             if step % cfg.save_every == 0 or step == cfg.max_steps:
                 save_checkpoint(model, out / f"ckpt_{step}.pt", step, last_loss)
                 print(f"  saved {out / f'ckpt_{step}.pt'}")

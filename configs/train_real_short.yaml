@@ -1,0 +1,21 @@
+# Short real-data sanity run (40 optimizer steps) before the long run.
+model: model_main.yaml
+data_path: data/train.npy
+val_path: data/val.npy
+output_dir: runs/real_short
+max_steps: 40
+warmup_steps: 10
+learning_rate: 6.0e-4
+min_lr_ratio: 0.1
+weight_decay: 0.1
+betas: [0.9, 0.95]
+grad_clip: 1.0
+micro_batch_size: 2
+grad_accum_steps: 8
+seq_len: 1024
+bf16: true
+gradient_checkpointing: false
+eval_every: 20
+save_every: 40
+log_every: 5
+seed: 42

@@ -75,6 +75,8 @@ class TrainConfig:
     model_config: ModelConfig = field(default_factory=ModelConfig)
     output_dir: str = "runs/smoke"
     data_path: str | None = None
+    val_path: str | None = None
+    eval_every: int = 0
     max_steps: int = 100
     warmup_steps: int = 10
     learning_rate: float = 3e-4

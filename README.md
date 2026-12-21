@@ -40,11 +40,29 @@ The `cu128` build is required for Blackwell (`sm_120`) GPUs.
 .\.venv\Scripts\python.exe -m pytest
 ```
 
+## Data
+
+```powershell
+.\.venv\Scripts\python.exe scripts\build_data.py            # 100k English + 50k code docs, vocab 32768
+.\.venv\Scripts\python.exe scripts\build_data.py --small     # quick smoke version
+```
+
+Sources (streamed, no gating): `HuggingFaceFW/fineweb-edu` (sample-10BT) and
+`codeparrot/codeparrot-clean` (Python). Output: `data/tokenizer.json`,
+`data/train.npy` (247M tokens), `data/val.npy` (2.2M tokens).
+
+## Main run
+
+```powershell
+.\.venv\Scripts\python.exe scripts\train.py configs\train_real.yaml
+.\.venv\Scripts\python.exe scripts\generate.py runs\main\ckpt_2000.pt "The capital of France is"
+```
+
 ## Roadmap
 
 1. ✅ Env check + smoke test (~20M params, synthetic data)
-2. Train a 32k BPE tokenizer on English + code samples
-3. Stream + tokenize real datasets (FineWeb-Edu / code), pack into `.npy` token files
-4. Main run (~300M), then scale to ~450M / seq 2048 if VRAM allows
+2. ✅ 32k BPE tokenizer on English + code; packed `.npy` train/val files
+3. ✅ Real-data sanity run (304M, loss 9.7 → 7.5 in 40 steps)
+4. Long main run (~2000+ steps), then scale to ~450M / seq 2048 if VRAM allows
 
 Checkpoints and datasets are kept out of Git (see `.gitignore`).
