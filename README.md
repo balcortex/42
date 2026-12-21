@@ -58,11 +58,26 @@ Sources (streamed, no gating): `HuggingFaceFW/fineweb-edu` (sample-10BT) and
 .\.venv\Scripts\python.exe scripts\generate.py runs\main\ckpt_2000.pt "The capital of France is"
 ```
 
+## Dashboard
+
+```powershell
+.\.venv\Scripts\python.exe scripts\dashboard.py
+```
+
+Then open http://127.0.0.1:5000 (binds to localhost only). Tabs:
+
+- **Runs & Metrics** — GPU/system cards, run table, loss chart (from `runs/*/metrics.jsonl`)
+- **Playground** — generate from any checkpoint with temperature / top-k / top-p
+- **Next-token Probe** — top-k predictions after a prompt
+- **Tokenizer** — encode/decode inspection
+- **Eval** — held-out perplexity on `data/val.npy`
+
 ## Roadmap
 
 1. ✅ Env check + smoke test (~20M params, synthetic data)
 2. ✅ 32k BPE tokenizer on English + code; packed `.npy` train/val files
 3. ✅ Real-data sanity run (304M, loss 9.7 → 7.5 in 40 steps)
-4. Long main run (~2000+ steps), then scale to ~450M / seq 2048 if VRAM allows
+4. ✅ Local dashboard (runs, metrics, playground, probe, tokenizer, eval)
+5. Long main run (~2000+ steps), then scale to ~450M / seq 2048 if VRAM allows
 
 Checkpoints and datasets are kept out of Git (see `.gitignore`).

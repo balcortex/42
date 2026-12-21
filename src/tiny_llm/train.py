@@ -72,6 +72,12 @@ def train(cfg: TrainConfig, device: torch.device | None = None) -> dict:
     out = Path(cfg.output_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "config.json").write_text(json.dumps({"model": cfg.model_config.to_dict()}, indent=2))
+    metrics_path = out / "metrics.jsonl"
+    metrics_path.write_text("")  # fresh log for this run
+
+    def log_metric(**fields) -> None:
+        with open(metrics_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(fields) + "\n")
 
     step, accum = 0, 0
     t0 = time.time()
@@ -97,6 +103,17 @@ def train(cfg: TrainConfig, device: torch.device | None = None) -> dict:
             accum = 0
             if step % cfg.log_every == 0:
                 last_loss = running_loss / cfg.log_every
+                log_metric(
+                    type="step",
+                    step=step,
+                    loss=last_loss,
+                    lr=opt.param_groups[0]["lr"],
+                    elapsed_s=time.time() - t0,
+                    tokens_per_sec=(step * cfg.micro_batch_size * cfg.grad_accum_steps
+                                    * cfg.seq_len / max(time.time() - t0, 1e-9)),
+                    peak_vram_gb=(torch.cuda.max_memory_allocated() / 1e9
+                                  if device.type == "cuda" else 0.0),
+                )
                 print(
                     f"step {step:>5}/{cfg.max_steps}  loss {last_loss:.4f}  "
                     f"lr {opt.param_groups[0]['lr']:.2e}  {time.time() - t0:.1f}s"
@@ -106,6 +123,7 @@ def train(cfg: TrainConfig, device: torch.device | None = None) -> dict:
                 ppl = perplexity(model, np.load(cfg.val_path), seq_len=cfg.seq_len,
                                  batch_size=cfg.micro_batch_size, device=device,
                                  max_batches=32)
+                log_metric(type="val", step=step, perplexity=ppl)
                 print(f"  val perplexity @ step {step}: {ppl:.2f}")
             if step % cfg.save_every == 0 or step == cfg.max_steps:
                 save_checkpoint(model, out / f"ckpt_{step}.pt", step, last_loss)

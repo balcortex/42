@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>42 — Tiny LLM Dashboard</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #0d1117; color: #e6edf3; }
+  header { padding: 16px 24px; border-bottom: 1px solid #30363d; display: flex; gap: 16px; align-items: baseline; }
+  header h1 { margin: 0; font-size: 20px; }
+  header span { color: #8b949e; font-size: 13px; }
+  nav { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid #30363d; }
+  nav button { background: none; border: none; color: #8b949e; padding: 10px 14px; cursor: pointer; font-size: 14px; }
+  nav button.active { color: #e6edf3; border-bottom: 2px solid #58a6ff; }
+  main { padding: 20px 24px; max-width: 1100px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 12px 14px; }
+  .card .label { color: #8b949e; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  .card .value { font-size: 20px; font-weight: 600; margin-top: 4px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #30363d; font-size: 14px; }
+  th { color: #8b949e; font-weight: 600; }
+  select, input, textarea, button.primary { background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 8px 10px; font-size: 14px; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 80px; }
+  button.primary { background: #1f6feb; border-color: #1f6feb; cursor: pointer; }
+  button.primary:disabled { opacity: .5; cursor: wait; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-bottom: 12px; }
+  .field label { display: block; color: #8b949e; font-size: 12px; margin-bottom: 4px; }
+  pre { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 14px; white-space: pre-wrap; word-break: break-word; }
+  .muted { color: #8b949e; font-size: 13px; }
+  .error { color: #ff7b72; }
+  .chip { display: inline-block; background: #21262d; border: 1px solid #30363d; border-radius: 12px; padding: 2px 8px; margin: 2px; font-size: 13px; }
+  canvas { width: 100%; height: 220px; background: #161b22; border: 1px solid #30363d; border-radius: 8px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>42 — Tiny LLM</h1>
+  <span>local dashboard · <span id="gpu-line">loading…</span></span>
+</header>
+<nav>
+  <button data-tab="runs" class="active">Runs &amp; Metrics</button>
+  <button data-tab="play">Playground</button>
+  <button data-tab="probe">Next-token Probe</button>
+  <button data-tab="tok">Tokenizer</button>
+  <button data-tab="eval">Eval</button>
+</nav>
+<main>
+  <section id="tab-runs">
+    <div class="grid" id="sys-cards"></div>
+    <h2>Runs</h2>
+    <div id="runs-table"><p class="muted">Loading runs…</p></div>
+    <h2 id="metrics-title">Metrics</h2>
+    <canvas id="loss-chart" width="1000" height="220"></canvas>
+    <p class="muted" id="metrics-note">Select a run to see its loss / LR history.</p>
+  </section>
+
+  <section id="tab-play" class="hidden">
+    <h2>Playground</h2>
+    <div class="row">
+      <div class="field"><label>Checkpoint</label><select id="play-ckpt"></select></div>
+      <div class="field"><label>Max new tokens</label><input id="play-max" type="number" value="64" style="width:90px"></div>
+      <div class="field"><label>Temperature</label><input id="play-temp" type="number" step="0.1" value="0.8" style="width:90px"></div>
+      <div class="field"><label>Top-k (0 = off)</label><input id="play-topk" type="number" value="0" style="width:90px"></div>
+      <div class="field"><label>Top-p (0 = off)</label><input id="play-topp" type="number" step="0.05" value="0" style="width:90px"></div>
+    </div>
+    <div class="field"><label>Prompt</label><textarea id="play-prompt">The capital of France is</textarea></div>
+    <button class="primary" id="play-go">Generate</button>
+    <p class="muted" id="play-meta"></p>
+    <pre id="play-out">Output appears here.</pre>
+  </section>
+
+  <section id="tab-probe" class="hidden">
+    <h2>Next-token Probe</h2>
+    <p class="muted">See the model's top predictions for the next token after a prompt.</p>
+    <div class="row">
+      <div class="field"><label>Checkpoint</label><select id="probe-ckpt"></select></div>
+      <div class="field"><label>Top-k</label><input id="probe-k" type="number" value="10" style="width:80px"></div>
+    </div>
+    <div class="field"><label>Prompt</label><textarea id="probe-prompt">The capital of France is</textarea></div>
+    <button class="primary" id="probe-go">Probe</button>
+    <div id="probe-out" style="margin-top:12px"></div>
+  </section>
+
+  <section id="tab-tok" class="hidden">
+    <h2>Tokenizer</h2>
+    <div class="field"><label>Text</label><textarea id="tok-text">The quick brown fox jumps over the lazy dog.</textarea></div>
+    <button class="primary" id="tok-go">Tokenize</button>
+    <div id="tok-out" style="margin-top:12px"></div>
+  </section>
+
+  <section id="tab-eval" class="hidden">
+    <h2>Eval — held-out perplexity</h2>
+    <div class="row">
+      <div class="field"><label>Checkpoint</label><select id="eval-ckpt"></select></div>
+      <div class="field"><label>Seq len</label><input id="eval-seq" type="number" value="512" style="width:90px"></div>
+      <div class="field"><label>Batch size</label><input id="eval-batch" type="number" value="4" style="width:90px"></div>
+      <div class="field"><label>Max batches</label><input id="eval-n" type="number" value="32" style="width:90px"></div>
+    </div>
+    <button class="primary" id="eval-go">Run eval</button>
+    <p id="eval-out" style="margin-top:12px"></p>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let checkpoints = [];
+
+async function api(path, body) {
+  const res = await fetch(path, body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function card(label, value) {
+  return `<div class="card"><div class="label">${label}</div><div class="value">${value}</div></div>`;
+}
+
+function drawChart(rows, key, color) {
+  const c = $('loss-chart'); const ctx = c.getContext('2d');
+  const W = c.width, H = c.height; ctx.clearRect(0, 0, W, H);
+  const pts = rows.filter(r => r.type === 'step' && r[key] != null);
+  if (!pts.length) { $('metrics-note').textContent = 'No step metrics recorded yet for this run.'; return; }
+  const xs = pts.map(p => p.step), ys = pts.map(p => p[key]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs) || 1;
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const pad = 30;
+  const X = v => pad + (v - minX) / Math.max(maxX - minX, 1) * (W - 2 * pad);
+  const Y = v => H - pad - (v - minY) / Math.max(maxY - minY, 1e-9) * (H - 2 * pad);
+  ctx.strokeStyle = '#30363d'; ctx.strokeRect(pad, pad, W - 2 * pad, H - 2 * pad);
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+  pts.forEach((p, i) => i ? ctx.lineTo(X(p.step), Y(p[key])) : ctx.moveTo(X(p.step), Y(p[key])));
+  ctx.stroke();
+  ctx.fillStyle = '#8b949e'; ctx.font = '12px system-ui';
+  ctx.fillText(`${key}: ${minY.toFixed(4)} → ${maxY.toFixed(4)}`, pad + 6, pad + 14);
+}
+
+async function loadSystem() {
+  try {
+    const {gpu, data, torch} = await api('/api/system');
+    $('gpu-line').textContent = gpu.cuda ? `${gpu.name || 'CUDA'} · ${gpu.temperature_c ?? '—'}°C · ${gpu.power_w ?? '—'} W · ${gpu.utilization_pct ?? '—'}% · ${gpu.used_vram_mb ?? '—'} MB used` : 'CPU only';
+    $('sys-cards').innerHTML = [
+      card('GPU', gpu.name || '—'), card('VRAM used', gpu.used_vram_mb != null ? `${gpu.used_vram_mb} MB` : '—'),
+      card('Temp', gpu.temperature_c != null ? `${gpu.temperature_c}°C` : '—'),
+      card('Power', gpu.power_w != null ? `${gpu.power_w} W` : '—'),
+      card('Utilization', gpu.utilization_pct != null ? `${gpu.utilization_pct}%` : '—'),
+      card('Torch', torch || '—'),
+      card('train.npy', data['train.npy'] ? `${data['train.npy'].size_mb} MB` : '—'),
+      card('val.npy', data['val.npy'] ? `${data['val.npy'].size_mb} MB` : '—'),
+      card('Tokenizer', data['tokenizer.json'] ? 'present' : 'missing'),
+    ].join('');
+  } catch (e) { $('gpu-line').textContent = e.message; }
+}
+
+async function loadRuns() {
+  try {
+    const {runs, loaded_checkpoint} = await api('/api/runs');
+    checkpoints = runs.flatMap(r => r.checkpoints.map(c => ({...c, run: r.name})));
+    const opts = checkpoints.map(c => `<option value="${c.name}">${c.run}/${c.name} (${c.size_mb} MB)</option>`).join('');
+    for (const id of ['play-ckpt', 'probe-ckpt', 'eval-ckpt']) $(id).innerHTML = opts;
+    if (loaded_checkpoint) {
+      const name = loaded_checkpoint.split(/[\\/]/).pop();
+      for (const id of ['play-ckpt', 'probe-ckpt', 'eval-ckpt']) $(id).value = name;
+    }
+    $('runs-table').innerHTML = runs.length ? `<table>
+      <tr><th>Run</th><th>Last step</th><th>Loss</th><th>Perplexity</th><th>tok/s</th><th>Peak VRAM</th><th>Checkpoints</th></tr>
+      ${runs.map(r => `<tr data-run="${r.name}" style="cursor:pointer">
+        <td>${r.name}</td><td>${r.metrics.last_step ?? '—'}</td><td>${r.metrics.last_loss?.toFixed(4) ?? '—'}</td>
+        <td>${r.metrics.last_perplexity?.toFixed(2) ?? '—'}</td><td>${r.metrics.last_tokens_per_sec ? Math.round(r.metrics.last_tokens_per_sec) : '—'}</td>
+        <td>${r.metrics.peak_vram_gb ? r.metrics.peak_vram_gb.toFixed(2) + ' GB' : '—'}</td>
+        <td>${r.checkpoints.map(c => c.name).join(', ') || '—'}</td></tr>`).join('')}
+    </table>` : '<p class="muted">No runs yet — train something first.</p>';
+    document.querySelectorAll('#runs-table tr[data-run]').forEach(tr => tr.onclick = () => loadMetrics(tr.dataset.run));
+    if (runs.length) loadMetrics(runs[0].name);
+  } catch (e) { $('runs-table').innerHTML = `<p class="error">${e.message}</p>`; }
+}
+
+async function loadMetrics(name) {
+  try {
+    const {metrics} = await api(`/api/runs/${encodeURIComponent(name)}/metrics`);
+    $('metrics-title').textContent = `Metrics — ${name}`;
+    drawChart(metrics, 'loss', '#58a6ff');
+    $('metrics-note').textContent = `${metrics.length} log entries · ${metrics.filter(m => m.type === 'step').length} steps`;
+  } catch (e) { $('metrics-note').textContent = e.message; }
+}
+
+document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b === btn));
+  for (const id of ['runs', 'play', 'probe', 'tok', 'eval']) $(`tab-${id}`).classList.toggle('hidden', id !== btn.dataset.tab);
+});
+
+$('play-go').onclick = async () => {
+  const btn = $('play-go'); btn.disabled = true;
+  try {
+    const out = await api('/api/generate', {
+      checkpoint: $('play-ckpt').value, prompt: $('play-prompt').value,
+      max_new_tokens: +$('play-max').value, temperature: +$('play-temp').value,
+      top_k: +$('play-topk').value || null, top_p: +$('play-topp').value || null,
+    });
+    $('play-out').textContent = out.text;
+    $('play-meta').textContent = `${out.generated_tokens} tokens in ${out.elapsed_s}s · prompt: ${out.prompt_tokens} tokens`;
+  } catch (e) { $('play-out').textContent = e.message; }
+  btn.disabled = false;
+};
+
+$('probe-go').onclick = async () => {
+  try {
+    const out = await api('/api/probe', {checkpoint: $('probe-ckpt').value, prompt: $('probe-prompt').value, k: +$('probe-k').value});
+    $('probe-out').innerHTML = '<table><tr><th>Token</th><th>Id</th><th>Probability</th></tr>' +
+      out.top.map(t => `<tr><td>${t.token.replace(/</g, '&lt;')}</td><td>${t.id}</td><td>${(t.prob * 100).toFixed(3)}%</td></tr>`).join('') + '</table>';
+  } catch (e) { $('probe-out').innerHTML = `<p class="error">${e.message}</p>`; }
+};
+
+$('tok-go').onclick = async () => {
+  try {
+    const out = await api('/api/tokenize', {text: $('tok-text').value});
+    $('tok-out').innerHTML = `<p class="muted">${out.ids.length} tokens</p>` +
+      out.tokens.map((t, i) => `<span class="chip">${t.replace(/</g, '&lt;')} <span class="muted">#${out.ids[i]}</span></span>`).join('') +
+      `<p class="muted">Decoded: ${out.decoded.replace(/</g, '&lt;')}</p>`;
+  } catch (e) { $('tok-out').innerHTML = `<p class="error">${e.message}</p>`; }
+};
+
+$('eval-go').onclick = async () => {
+  const btn = $('eval-go'); btn.disabled = true; $('eval-out').textContent = 'Evaluating…';
+  try {
+    const out = await api('/api/eval', {checkpoint: $('eval-ckpt').value, seq_len: +$('eval-seq').value,
+      batch_size: +$('eval-batch').value, max_batches: +$('eval-n').value});
+    $('eval-out').textContent = `Perplexity: ${out.perplexity.toFixed(2)} (${out.checkpoint})`;
+  } catch (e) { $('eval-out').textContent = e.message; }
+  btn.disabled = false;
+};
+
+loadSystem(); loadRuns();
+setInterval(loadSystem, 5000);
+</script>
+</body>
+</html>
